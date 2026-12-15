@@ -1,0 +1,3 @@
+# Local development Firebase App Check debug token (ignored by Git via .env*) 0
+VITE_APP_CHECK_DEBUG_TOKEN 36
+VITE_USE_FIREBASE_EMULATOR 5

@@ -1,0 +1,433 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+  ExternalLink,
+  Info,
+  MapPin,
+  RefreshCw,
+} from 'lucide-react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { ReportContentDialog } from '../components/moderation/ReportContentDialog';
+import { OpportunityEngagementActions } from '../components/opportunities/OpportunityEngagementActions';
+import {
+  OpportunityStatusIndicator,
+  OrganisationVerificationIndicator,
+  PublicationStatusIndicator,
+} from '../components/opportunities/OpportunityMeta';
+import { FieldVisualBanner } from '../components/shared/FieldVisualBanner';
+import { ROUTES } from '../config/navigation';
+import {
+  fetchOpportunityById,
+  formatFirestoreQueryErrorMessage,
+} from '../services/firebase/opportunities';
+import {
+  extractSafeHttpsDomain,
+  formatFormatLabel,
+  formatWatDateTime,
+  getCategoryTitle,
+  getEffectiveOpportunityStatus,
+} from '../services/firebase/opportunityValidation';
+import { OpportunityRecord } from '../types/opportunity';
+
+type DetailState =
+  | { kind: 'loading' }
+  | { kind: 'found'; opportunity: OpportunityRecord }
+  | { kind: 'not-found' }
+  | { kind: 'unavailable' }
+  | { kind: 'error'; message: string };
+
+interface LocationState {
+  directorySearch?: string;
+}
+
+export function OpportunityDetailPage() {
+  const { opportunityId } = useParams<{ opportunityId: string }>();
+  const location = useLocation();
+  const state = location.state as LocationState | null;
+
+  const rawSearch = state?.directorySearch;
+  const backToDirectory =
+    typeof rawSearch === 'string' && rawSearch.startsWith('?')
+      ? `${ROUTES.OPPORTUNITIES}${rawSearch}`
+      : ROUTES.OPPORTUNITIES;
+
+  const [detailState, setDetailState] = useState<DetailState>({ kind: 'loading' });
+
+  const loadOpportunity = useCallback(async () => {
+    if (!opportunityId) {
+      setDetailState({ kind: 'not-found' });
+      return;
+    }
+
+    setDetailState({ kind: 'loading' });
+    try {
+      const result = await fetchOpportunityById(opportunityId);
+      if (result.kind === 'found') {
+        setDetailState({ kind: 'found', opportunity: result.opportunity });
+      } else if (result.kind === 'unavailable') {
+        setDetailState({ kind: 'unavailable' });
+      } else {
+        setDetailState({ kind: 'not-found' });
+      }
+    } catch (error) {
+      setDetailState({
+        kind: 'error',
+        message: formatFirestoreQueryErrorMessage(
+          error,
+          'Unable to load this opportunity right now.'
+        ),
+      });
+    }
+  }, [opportunityId]);
+
+  useEffect(() => {
+    void loadOpportunity();
+  }, [loadOpportunity]);
+
+  if (detailState.kind === 'loading') {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="h-5 w-48 rounded-lg bg-[#E8EDF4]" />
+        <div className="mt-8 h-10 w-3/4 rounded-lg bg-[#E8EDF4]" />
+        <div className="mt-4 h-5 w-1/2 rounded-lg bg-[#E8EDF4]" />
+        <div className="mt-8 h-48 w-full rounded-3xl border border-[#D7DFEA] bg-white p-6" />
+      </div>
+    );
+  }
+
+  if (detailState.kind === 'error') {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+        <Link
+          to={backToDirectory}
+          className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-[#1E3A8A] hover:text-[#B45309] transition-colors duration-150"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back to Opportunities Directory</span>
+        </Link>
+
+        <div
+          role="alert"
+          className="mt-8 rounded-2xl border border-[#B45309]/35 bg-[#FFFBEB]/85 p-6"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]"
+              aria-hidden="true"
+            />
+            <div>
+              <h1 className="font-serif text-2xl font-semibold text-[#0F172A]">
+                Could not load opportunity
+              </h1>
+              <p className="mt-2 text-sm text-[#475569]">{detailState.message}</p>
+              <button
+                type="button"
+                onClick={() => void loadOpportunity()}
+                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#D7DFEA] bg-white px-4 py-2 text-sm font-semibold text-[#1E3A8A] hover:bg-[#E8EDF4] transition-colors duration-150"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (detailState.kind === 'not-found' || detailState.kind === 'unavailable') {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+        <Link
+          to={backToDirectory}
+          className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-[#1E3A8A] hover:text-[#B45309] transition-colors duration-150"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back to Opportunities Directory</span>
+        </Link>
+
+        <div className="mt-8 rounded-3xl border border-[#D7DFEA] bg-[#E8EDF4]/75 p-7 sm:p-10">
+          <p className="font-mono text-xs uppercase tracking-wider text-[#B45309]">
+            Opportunity Unavailable
+          </p>
+          <h1 className="mt-2 font-serif text-3xl font-semibold text-[#0F172A]">
+            {detailState.kind === 'unavailable'
+              ? 'This opportunity is unavailable or no longer public'
+              : 'Opportunity not found'}
+          </h1>
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#475569]">
+            It may have been unpublished, archived by its organiser, or the link
+            may be incorrect. Return to the directory to browse currently
+            published listings.
+          </p>
+          <div className="mt-6">
+            <Link
+              to={backToDirectory}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] transition-colors duration-150"
+            >
+              <span>Browse Opportunities Directory</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const { opportunity } = detailState;
+  const effectiveStatus = getEffectiveOpportunityStatus(
+    opportunity.status,
+    opportunity.deadline
+  );
+  const safeExternalDomain = extractSafeHttpsDomain(opportunity.registrationUrl);
+  const isClosedOrExpired =
+    effectiveStatus === 'closed' || effectiveStatus === 'expired';
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+      <Link
+        to={backToDirectory}
+        className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-[#1E3A8A] hover:text-[#B45309] transition-colors duration-150"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        <span>Back to Opportunities Directory</span>
+      </Link>
+
+      {opportunity.publicationStatus !== 'published' && (
+        <aside
+          aria-label="Publication visibility notice"
+          className="mt-6 flex items-start gap-3 rounded-2xl border border-[#B45309]/35 bg-[#FFFBEB]/85 p-4 text-sm text-[#0F172A]"
+        >
+          <Info
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">Visibility notice:</span>
+              <PublicationStatusIndicator
+                publicationStatus={opportunity.publicationStatus}
+              />
+            </div>
+            <p className="text-xs text-[#475569]">
+              This opportunity is not currently public in the directory. You can
+              view this page because you are signed in as its organiser or an
+              administrator.
+            </p>
+          </div>
+        </aside>
+      )}
+
+      <article className="mt-6">
+        <div className="rounded-3xl border border-[#D7DFEA] bg-white p-2 shadow-sm">
+          <FieldVisualBanner
+            category={opportunity.category}
+            aspectClassName="aspect-[21/9]"
+            badgeText={getCategoryTitle(opportunity.category)}
+            className="rounded-2xl"
+          />
+        </div>
+
+        <header className="mt-6 border-b border-[#D7DFEA] pb-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-[#475569]">
+              <span className="font-mono font-medium uppercase tracking-wider text-[#B45309]">
+                {getCategoryTitle(opportunity.category)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{opportunity.type}</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatFormatLabel(opportunity.format)}</span>
+            </div>
+            <OpportunityStatusIndicator status={effectiveStatus} />
+          </div>
+
+          <h1 className="mt-4 font-serif text-3xl font-semibold tracking-tight text-[#0F172A] sm:text-4xl">
+            {opportunity.title}
+          </h1>
+
+          <div className="mt-5 rounded-2xl border border-[#D7DFEA] bg-[#E8EDF4]/75 p-4 sm:p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-[#0F172A]">
+                <span className="text-[#475569]">Created by </span>
+                <strong className="font-semibold">
+                  {opportunity.organiserName}
+                </strong>
+              </p>
+              <OrganisationVerificationIndicator
+                verificationStatus={opportunity.verificationStatus}
+              />
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#475569]">
+              Publisher attribution identifies the publishing organisation;
+              verification status separately indicates whether Fieldmark
+              administrators have verified that organisation.
+            </p>
+          </div>
+        </header>
+
+        <OpportunityEngagementActions opportunity={opportunity} />
+
+        {isClosedOrExpired && (
+          <aside className="mt-6 flex items-start gap-3 rounded-2xl border border-[#D7DFEA] bg-[#E8EDF4]/75 p-4 text-sm text-[#475569]">
+            <Calendar
+              className="mt-0.5 h-4 w-4 shrink-0 text-[#0F172A]"
+              aria-hidden="true"
+            />
+            <p>
+              {effectiveStatus === 'expired'
+                ? 'This opportunity’s application deadline has passed. It remains accessible by direct link for reference.'
+                : 'Applications or submissions for this opportunity are marked closed. It remains accessible by direct link for reference.'}
+            </p>
+          </aside>
+        )}
+
+        <section aria-labelledby="about-heading" className="mt-8">
+          <h2
+            id="about-heading"
+            className="font-serif text-xl font-semibold text-[#0F172A]"
+          >
+            About this opportunity
+          </h2>
+          <div className="mt-3 whitespace-pre-line text-base leading-relaxed text-[#0F172A]">
+            {opportunity.description}
+          </div>
+        </section>
+
+        <section
+          aria-labelledby="details-heading"
+          className="mt-8 rounded-3xl border border-[#D7DFEA] bg-white p-6 sm:p-7 shadow-xs"
+        >
+          <h2
+            id="details-heading"
+            className="font-serif text-xl font-semibold text-[#0F172A]"
+          >
+            Key details
+          </h2>
+          <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 border-t border-[#D7DFEA] pt-5 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Attendance format
+              </dt>
+              <dd className="mt-1 font-medium text-[#0F172A]">
+                {formatFormatLabel(opportunity.format)}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Location
+              </dt>
+              <dd className="mt-1 inline-flex items-center gap-1.5 font-medium text-[#0F172A]">
+                <MapPin className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
+                <span>{opportunity.location}</span>
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Eligibility
+              </dt>
+              <dd className="mt-1 font-medium text-[#0F172A]">
+                {opportunity.eligibility}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Opportunity type
+              </dt>
+              <dd className="mt-1 font-medium text-[#0F172A]">
+                {opportunity.type}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Application deadline
+              </dt>
+              <dd className="mt-1 font-medium tabular-nums text-[#0F172A]">
+                {formatWatDateTime(opportunity.deadline)}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Event date
+              </dt>
+              <dd className="mt-1 font-medium tabular-nums text-[#0F172A]">
+                {formatWatDateTime(opportunity.eventDate)}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Cost
+              </dt>
+              <dd className="mt-1 font-medium text-[#0F172A]">
+                {opportunity.cost || 'Not specified'}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section
+          aria-labelledby="registration-heading"
+          className="mt-8 rounded-3xl border border-[#D7DFEA] bg-[#E8EDF4]/75 p-6 sm:p-7"
+        >
+          <h2
+            id="registration-heading"
+            className="font-serif text-xl font-semibold text-[#0F172A]"
+          >
+            Official registration & external link
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-[#475569]">
+            Registration takes place on the organiser’s official external page.
+            Fieldmark does not collect applications on behalf of external
+            organisers.
+          </p>
+
+          {safeExternalDomain ? (
+            <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <a
+                href={opportunity.registrationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#1E40AF] transition-colors duration-150"
+              >
+                <span>
+                  {effectiveStatus === 'closed'
+                    ? 'Visit official page (applications closed)'
+                    : effectiveStatus === 'expired'
+                      ? 'Visit official page (deadline passed)'
+                      : 'Open official registration link'}
+                </span>
+                <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </a>
+              <p className="font-mono text-xs text-[#475569]">
+                Destination: {safeExternalDomain} (opens in new tab)
+              </p>
+            </div>
+          ) : (
+            <p className="mt-4 text-sm font-medium text-[#B45309]">
+              No valid HTTPS registration link is available for this listing.
+            </p>
+          )}
+        </section>
+
+        <section
+          aria-label="Content moderation report"
+          className="mt-8 border-t border-[#D7DFEA] pt-6"
+        >
+          <ReportContentDialog
+            targetType="opportunity"
+            targetId={opportunity.id}
+            targetTitle={opportunity.title}
+            buttonLabel="Report inaccurate or unsafe listing"
+          />
+        </section>
+      </article>
+    </div>
+  );
+}
